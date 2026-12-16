@@ -59,11 +59,12 @@ def _git(*args, timeout=60):
 
 
 def _req_hash():
+    """requirements.txt without line-ending and blank-line differences (a ZIP and a clone differ in CRLF)."""
     try:
-        with open(os.path.join(ROOT, 'requirements.txt'), 'rb') as f:
-            return f.read()
+        with open(os.path.join(ROOT, 'requirements.txt'), encoding='utf-8') as f:
+            return tuple(l.strip() for l in f if l.strip())
     except OSError:
-        return b''
+        return ()
 
 
 def _update_git():

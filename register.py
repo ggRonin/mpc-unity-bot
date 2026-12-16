@@ -3,8 +3,8 @@
     python register.py status [N ...]        which accounts are registered
     python register.py tg N                   Telegram status; if not linked: a mini-app link to open in Telegram
     python register.py tgcheck N              re-checks Telegram (group membership) after linking
-    python register.py send N [email]         sends the code to the account's email (3rd column of accounts.txt)
-    python register.py verify N CODE [email]  finishes the registration with the code from the letter
+    python register.py send N EMAIL           sends the registration code to EMAIL
+    python register.py verify N CODE EMAIL    finishes the registration with the code from the letter
 """
 import json
 import os
@@ -87,7 +87,7 @@ def main():
     if cmd == 'send':
         email = sys.argv[3] if len(sys.argv) > 3 else acc.email
         if not email:
-            sys.exit('у аккаунта нет email: допиши его третьей колонкой в accounts.txt или передай аргументом')
+            sys.exit('укажи email: python register.py send N EMAIL')
         c = client(acc)
         st, d = c.json('GET', '/api/register/status')
         if d.get('registered'):
@@ -103,6 +103,8 @@ def main():
     elif cmd == 'verify':
         code = sys.argv[3].strip()
         email = sys.argv[4] if len(sys.argv) > 4 else acc.email
+        if not email:
+            sys.exit('укажи email: python register.py verify N КОД EMAIL')
         c = client(acc)
         st, d = c.json('POST', '/api/register/verify-code', {'email': email, 'code': code, 'referral': referral(),
                                                              'source': None, 'campaign': None})

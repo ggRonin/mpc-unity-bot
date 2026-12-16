@@ -24,7 +24,7 @@ Pre CheckIn (доли цента в день).
    работает, но на прокси, которые ловит проверка, будет менять их на запасные.
 4. Аккаунты: скопируй `accounts.example.txt` в `accounts.txt` и впиши свои:
    ```
-   сид-фраза или приватный ключ,user:pass@host:port[,email]
+   сид-фраза или приватный ключ,user:pass@host:port
    ```
    Бот сам понимает, что записано: 64 hex-символа (с `0x` или без) — приватный ключ, иначе сид-фраза
    (берётся первый адрес, `m/44'/60'/0'/0/0`). В одном файле можно смешивать оба вида.
@@ -153,13 +153,13 @@ python run.py --no-update           # не проверять обновлени
 ## Регистрация новых аккаунтов
 
 Сайт требует email с кодом **и** Telegram, вступивший в группу проекта `t.me/official_mpc_global`.
-Email указывается третьим полем в `accounts.txt`.
+Email передаётся аргументом.
 ```
 python register.py status            # кто зарегистрирован
 python register.py tg N              # ссылка мини-приложения: открыть в Telegram этого аккаунта
 python register.py tgcheck N         # проверить Telegram после привязки
-python register.py send N            # отправить код на email (с реф-кодом из settings.json)
-python register.py verify N КОД      # завершить регистрацию
+python register.py send N EMAIL      # отправить код на email (с реф-кодом из settings.json)
+python register.py verify N КОД EMAIL  # завершить регистрацию
 ```
 
 ## Файлы

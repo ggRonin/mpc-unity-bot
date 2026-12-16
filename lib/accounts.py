@@ -1,4 +1,5 @@
-"""accounts.txt: one account per line, `seed phrase or private key,user:pass@host:port[,email]`.
+"""accounts.txt: one account per line, `seed phrase or private key,user:pass@host:port` (an old 3rd column,
+an email, is still read and kept).
 Proxy.txt: spare proxies.
 
 A proxy that Vercel blocks (Security Checkpoint) is swapped for a working spare from Proxy.txt; the new pair
