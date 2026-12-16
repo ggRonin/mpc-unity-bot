@@ -1,0 +1,22 @@
+{
+ "_about": "Образец. Скопируй в vercel_machine.json и заполни значениями своего Chrome на Windows: webgl — gl.getParameter() для этих ключей (UNMASKED_* через расширение WEBGL_debug_renderer_info), canvas — toDataURL() холста из пробы проверки Vercel. Файл в .gitignore: это отпечаток конкретного компьютера.",
+ "webgl": {
+  "VENDOR": "",
+  "RENDERER": "",
+  "UNMASKED_VENDOR_WEBGL": "",
+  "UNMASKED_RENDERER_WEBGL": "",
+  "VERSION": "",
+  "SHADING_LANGUAGE_VERSION": "",
+  "MAX_TEXTURE_SIZE": null,
+  "MAX_CUBE_MAP_TEXTURE_SIZE": null,
+  "MAX_VERTEX_TEXTURE_IMAGE_UNITS": null,
+  "MAX_TEXTURE_IMAGE_UNITS": null,
+  "MAX_VARYING_VECTORS": null,
+  "MAX_VERTEX_ATTRIBS": null,
+  "MAX_VERTEX_UNIFORM_VECTORS": null,
+  "MAX_FRAGMENT_UNIFORM_VECTORS": null,
+  "MAX_RENDERBUFFER_SIZE": null,
+  "MAX_COMBINED_TEXTURE_IMAGE_UNITS": null
+ },
+ "canvas": "data:image/png;base64,..."
+}

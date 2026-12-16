@@ -1,0 +1,12 @@
+# MPC Unity bot: pip install -r requirements.txt
+curl_cffi>=0.16       # HTTP with a Chrome TLS fingerprint (site, opBNB RPC)
+eth-account>=0.13     # keys from seeds, SIWE / EIP-712 signatures, check-in transactions
+eth-abi>=5.0          # encoding of contract calls
+eth-utils>=5.0        # keccak, checksum addresses
+
+# Проход Vercel Security Checkpoint (lib/vercel) встроен в проект — лишних пакетов не нужно, но нужен
+# Node.js >= 22.13 в PATH (решатель исполняется в нём). Без Node бот работает по-старому: прокси с
+# чекпойнтом меняются на запасные.
+
+# only for the browser tools in tools/ (traffic capture), the bot itself does not need them:
+# rebrowser-playwright>=1.52

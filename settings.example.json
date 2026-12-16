@@ -1,0 +1,38 @@
+{
+  "referral": "",
+  "threads": 6,
+  "spread_minutes": 60,
+  "start_after_reset_minutes": 5,
+  "dig": true,
+  "refine": true,
+  "claim_credit": true,
+  "register_ore": true,
+  "register_max_grade": 0,
+  "register_keep_low": 0,
+  "pick_seam": true,
+  "two_carts": true,
+  "word": true,
+  "quests": true,
+  "link_quests": true,
+  "market": true,
+  "market_priority": [
+    2,
+    0,
+    1
+  ],
+  "market_daily_budget": null,
+  "market_max_grade": 2,
+  "market_keep_credit": 500,
+  "deep_core": true,
+  "deep_core_score": [
+    17000,
+    20000
+  ],
+  "claim_rewards": true,
+  "vote": true,
+  "onchain_checkin": true,
+  "crew_checkin": true,
+  "retry_passes": 2,
+  "retry_minutes": 5,
+  "dismiss_failed": true
+}

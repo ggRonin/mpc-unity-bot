@@ -1,0 +1,20 @@
+# Whitelist: everything is ignored except the code and the examples.
+# Secrets (accounts.txt with seed phrases, Proxy.txt), sessions, logs, browser profiles, backups and the
+# machine snapshot for the Vercel solver must never reach the repository.
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/run.py
+!/register.py
+!/start.bat
+!/accounts.example.txt
+!/Proxy.example.txt
+!/settings.example.json
+!/lib/
+!/tools/
+!/data/
+
+__pycache__/
+*.pyc
+/lib/vercel/vercel_machine.json
