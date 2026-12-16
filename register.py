@@ -116,4 +116,6 @@ def main():
 
 
 if __name__ == '__main__':
+    from lib import update
+    update.restart_if_updated(settings().get('auto_update', True))
     main()

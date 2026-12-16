@@ -6,6 +6,7 @@ from .log import ROOT
 
 PATH = os.path.join(ROOT, 'settings.json')
 DEFAULTS = {
+    "auto_update": True,            # at start: update from GitHub if a newer version is there, then run
     "referral": "",                 # invite code: new accounts register under it, others bind to it in Ventures
     "threads": 6,                   # accounts played at the same time
     "spread_minutes": 60,           # each account starts at a random moment within this window after the reset

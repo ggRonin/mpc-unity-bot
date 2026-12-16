@@ -4,7 +4,7 @@
     python run.py 1 5 7           only these accounts
     python run.py force           play every account again today (ignores the day's done list)
     python run.py loop            stay running: play every day at a random moment after the reset
-    options: --spread MIN (0 = all at once), --threads N
+    options: --spread MIN (0 = all at once), --threads N, --no-update (skip the GitHub version check)
 
 Settings: settings.json (threads, spread_minutes, headless, steps on/off, referral code).
 A day's finished accounts are remembered in state/done/<day>.json, so a restart does not play them twice."""
@@ -157,6 +157,8 @@ async def main():
 
 
 if __name__ == '__main__':
+    from lib import update
+    update.restart_if_updated(settings().get('auto_update', True))
     try:
         asyncio.run(main())
     except KeyboardInterrupt:

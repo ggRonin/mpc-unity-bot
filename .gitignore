@@ -4,6 +4,7 @@
 /*
 !/.gitignore
 !/README.md
+!/VERSION
 !/requirements.txt
 !/run.py
 !/register.py

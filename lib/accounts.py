@@ -1,4 +1,5 @@
-"""accounts.txt: one account per line, `mnemonic,user:pass@host:port`. Proxy.txt: spare proxies.
+"""accounts.txt: one account per line, `seed phrase or private key,user:pass@host:port[,email]`.
+Proxy.txt: spare proxies.
 
 A proxy that Vercel blocks (Security Checkpoint) is swapped for a working spare from Proxy.txt; the new pair
 is written back to accounts.txt (a copy of the old file goes to backups/ first). A replaced proxy is
@@ -24,13 +25,29 @@ os.makedirs(STATE, exist_ok=True)
 _lock = threading.RLock()
 
 
+def is_private_key(secret):
+    """64 hex characters, with or without 0x: a private key. Anything else is taken as a seed phrase."""
+    s = secret.strip()
+    s = s[2:] if s.lower().startswith('0x') else s
+    return len(s) == 64 and all(c in '0123456789abcdefABCDEF' for c in s)
+
+
+def account_from(secret):
+    """An eth_account account from either a private key or a seed phrase (first address, m/44'/60'/0'/0/0)."""
+    s = secret.strip()
+    if is_private_key(s):
+        return Account.from_key(s if s.lower().startswith('0x') else '0x' + s)
+    return Account.from_mnemonic(' '.join(s.split()))
+
+
 class Acc:
-    def __init__(self, n, mnemonic, proxy, email=''):
+    def __init__(self, n, secret, proxy, email=''):
         self.n = n                    # line number in accounts.txt (1-based, counting non-empty lines)
-        self.mnemonic = mnemonic
+        self.mnemonic = secret        # the secret as written in accounts.txt: a seed phrase or a private key
+        self.kind = 'key' if is_private_key(secret) else 'seed'
         self.proxy = proxy
         self.email = email
-        self._acct = Account.from_mnemonic(mnemonic)
+        self._acct = account_from(secret)
         self.address = self._acct.address
         self.key = self._acct.key
 
@@ -62,7 +79,7 @@ def _read_lines(path):
 
 
 def parse(line):
-    """`mnemonic,proxy[,email]` -> (mnemonic, proxy, email)"""
+    """`secret,proxy[,email]` -> (secret, proxy, email); secret is a seed phrase or a private key"""
     parts = [x.strip() for x in line.split(',')]
     if len(parts) < 2:
         return None
@@ -79,7 +96,7 @@ def load():
         try:
             out.append(Acc(i, *p))
         except Exception:   # never print the exception: it carries the mnemonic
-            log('accounts', f'строка {i}: сид-фраза не читается, пропуск')
+            log('accounts', f'строка {i}: не читается ни как сид-фраза, ни как приватный ключ — пропуск')
     return out
 
 
