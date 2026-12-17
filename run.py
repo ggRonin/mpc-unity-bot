@@ -121,7 +121,9 @@ async def round_for(accs, day, cfg, spread_min, threads, force=False):
     if played:
         log('run', f'день {day}: {len(played)} акк. уже играли сегодня — проверю, что ещё можно сделать '
                    f'(разброс 0–{re_min:g} мин)')
-    log('run', f'день {day}: {len(todo)} акк., потоков {threads}, разброс 0–{spread_min} мин')
+    fresh = len(todo) - len(played & {a.address.lower() for a in todo})
+    log('run', f'день {day}: {len(todo)} акк., потоков {threads}'
+               + (f', новые — разброс 0–{spread_min} мин' if fresh else ''))
     for delay, a in plan:
         log('run', f'  {a.tag} старт через {int(delay // 60)} мин {int(delay % 60)} с')
     t0 = time.time()
