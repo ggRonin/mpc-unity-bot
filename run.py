@@ -7,7 +7,8 @@
     options: --spread MIN (0 = all at once), --threads N, --no-update (skip the GitHub version check)
 
 Settings: settings.json (threads, spread_minutes, headless, steps on/off, referral code).
-A day's finished accounts are remembered in state/done/<day>.json, so a restart does not play them twice."""
+A restart walks every account again and does only what the site still offers for today (recheck_done);
+accounts already played today start at once, the rest get the usual random spread."""
 import asyncio
 import datetime as dt
 import json
@@ -101,13 +102,22 @@ async def play(acc, day, sem, cfg):
 
 async def round_for(accs, day, cfg, spread_min, threads, force=False):
     done = {} if force else load_done(day)
-    # an account whose round left something undone is played again on a restart
-    todo = [a for a in accs if a.address.lower() not in done or (done[a.address.lower()].get('result') or {}).get('todo')]
+    played = {a.address.lower() for a in accs if a.address.lower() in done}
+    if cfg.get('recheck_done', True):
+        # a restart walks every account again: each step looks at what the site still has for today (a server
+        # failure, a new quest, a changed rule) and skips what is done. Accounts played today go first, no spread
+        todo = list(accs)
+    else:
+        # only an account whose round left something undone is played again on a restart
+        todo = [a for a in accs if a.address.lower() not in done or (done[a.address.lower()].get('result') or {}).get('todo')]
     if not todo:
         log('run', f'день {day}: все аккаунты уже отыграны')
         return
     sem = asyncio.Semaphore(threads)
-    plan = sorted(((random.uniform(0, spread_min * 60), a) for a in todo), key=lambda x: x[0])
+    plan = sorted(((0 if a.address.lower() in played else random.uniform(0, spread_min * 60), a) for a in todo),
+                  key=lambda x: x[0])
+    if played:
+        log('run', f'день {day}: {len(played)} акк. уже играли сегодня — проверю, что ещё можно сделать')
     log('run', f'день {day}: {len(todo)} акк., потоков {threads}, разброс 0–{spread_min} мин')
     for delay, a in plan:
         log('run', f'  {a.tag} старт через {int(delay // 60)} мин {int(delay % 60)} с')

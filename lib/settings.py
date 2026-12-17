@@ -35,6 +35,7 @@ DEFAULTS = {
     "vote": True,                   # vote in open proposals (random choice)
     "onchain_checkin": True,        # Pre CheckIn on opBNB: one checkIn() tx a day (gas in opBNB BNB)
     "crew_checkin": True,           # Daily check-in from Quests (+Crew, 7-day rewards): gasless relay
+    "recheck_done": True,           # a restart replays accounts already played today (only what is left)
     "retry_passes": 2,              # extra passes the same run while the server left something undone;
     "retry_minutes": 5,             # pause between them. What is still undone is retried on the next start
     "dismiss_failed": True,         # hide failed relay attempts from the site's Tasks list once all is done

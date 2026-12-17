@@ -35,6 +35,7 @@
   "vote": true,
   "onchain_checkin": true,
   "crew_checkin": true,
+  "recheck_done": true,
   "retry_passes": 2,
   "retry_minutes": 5,
   "dismiss_failed": true
