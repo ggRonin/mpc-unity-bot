@@ -253,6 +253,8 @@ class Bot:
                     time.sleep(1.5)
                 if split and i == 0 and m.state.get('pending'):
                     self.send_cart(m)
+                    # the next dig is refused (409 run_changed) until the cart's record is confirmed
+                    m.wait_settled(timeout=150)
             self.log(f'накопал {dug}, в тележке {len(m.state.get("pending", []))}')
         self.out['dug'] = dug
         s = m.state

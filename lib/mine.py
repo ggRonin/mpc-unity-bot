@@ -93,9 +93,11 @@ class Mine:
                 time.sleep(3)
                 continue
             if st == 409 and d.get('error') in ('run_changed', 'stale_revision') and attempt < 3:
-                # the run moved on (e.g. a cart record landed): take the new revision and try again
-                time.sleep(2)
+                # the run moved on: a record (e.g. the cart just sent) is still landing on opBNB. Wait until
+                # every record is confirmed, take the new revision and try again
+                time.sleep(3)
                 self.ready()
+                self.wait_settled(timeout=150)
                 continue
             break
         if st != 200:
