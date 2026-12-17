@@ -36,6 +36,7 @@
   "onchain_checkin": true,
   "crew_checkin": true,
   "recheck_done": true,
+  "recheck_spread_minutes": 10,
   "retry_passes": 2,
   "retry_minutes": 5,
   "dismiss_failed": true
