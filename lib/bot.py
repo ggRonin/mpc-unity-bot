@@ -1,7 +1,7 @@
 """One account's daily round over plain HTTP (no browser).
 
-sign in (SIWE) → participation sync → Daily Word → quests (links opened, then rewards via relay) →
-mine: day turn, digs, one cart → refine → Deep Core (3 runs) → Credit claims (Deep Core, Word, achievements) →
+sign in (SIWE) → participation sync → Daily Word → both check-ins → quests (links opened, then rewards via
+relay) → mine: day turn, digs, carts → Market → refine → register → claim Credit → Deep Core (3 runs) → Credit claims (Deep Core, Word, achievements) →
 open votes → quests again. Each step is limited in attempts; a failed step is
 logged and the round goes on."""
 import random
@@ -571,6 +571,12 @@ class Bot:
         steps = []
         if self.cfg.get('word', True):
             steps.append(('word', self.daily_word))
+        # check-ins first: their ore and Credit (Welcome rewards, collected in Register) land before the mine
+        # step, so the same pass refines/registers the ore and claimPay collects the Credit
+        if self.cfg.get('onchain_checkin', True):
+            steps.append(('checkin', self.onchain_checkin))
+        if self.cfg.get('crew_checkin', True):
+            steps.append(('checkin_quest', self.crew_checkin))
         if self.cfg.get('quests', True):
             steps.append(('quests', lambda: self.claim_quests(True)))
         if home.get('mineHeld'):
@@ -584,10 +590,6 @@ class Bot:
         if self.cfg.get('vote', True):
             steps.append(('vote', self.votes))
         steps.append(('referral', self.referral))
-        if self.cfg.get('onchain_checkin', True):
-            steps.append(('checkin', self.onchain_checkin))
-        if self.cfg.get('crew_checkin', True):
-            steps.append(('checkin_quest', self.crew_checkin))
         if self.cfg.get('quests', True):
             steps.append(('quests2', lambda: self.claim_quests(True)))
         for name, fn in steps:
