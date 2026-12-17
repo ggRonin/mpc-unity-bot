@@ -1,7 +1,8 @@
 """One account's daily round over plain HTTP (no browser).
 
 sign in (SIWE) → participation sync → Daily Word → both check-ins → quests (links opened, then rewards via
-relay) → mine: day turn, digs, carts → Market → refine → register → claim Credit → Deep Core (3 runs) → Credit claims (Deep Core, Word, achievements) →
+relay) → Deep Core (3 runs) → Credit claims (Deep Core, Word, achievements) → mine: day turn, seam, digs, carts →
+claim Credit → pickaxe levels → Market (breadth first) → refine → register → Credit claims again (Collection) →
 open votes → quests again. Each step is limited in attempts; a failed step is
 logged and the round goes on."""
 import random
@@ -265,6 +266,25 @@ class Bot:
                 self.log('шахта: дописал незавершённый refine')
         except MineError as e:
             self.log(f'незавершённый refine: {e}')
+        if self.cfg.get('claim_credit', True):
+            try:
+                got = m.claim_credit()
+                if got is not None:
+                    self.log(f'Credit с шахты: +{got}')
+                    self.out['mine_credit'] = got
+            except MineError as e:
+                if 'nothing' not in str(e) and 'already' not in str(e):
+                    self.log(f'Credit с шахты: {e}')
+                    self.mark_failed('mine', e)
+        if self.cfg.get('pickaxe', True):
+            # the best use of Credit first: a level pays back in days (more A/S/SS/SSS ore on every dig)
+            try:
+                lv = m.upgrade_pickaxe(int(self.cfg.get('pickaxe_max_level', 3)),
+                                       int(self.cfg.get('market_keep_credit', 500)))
+                if lv:
+                    self.out['pickaxe'] = lv
+            except MineError as e:
+                self.log(f'кирка: {e}')
         if self.cfg.get('market', True):
             try:
                 budget = self.cfg.get('market_daily_budget')
@@ -303,16 +323,6 @@ class Bot:
             except MineError as e:
                 self.log(f'регистрация руды: {e}')
                 self.mark_failed('mine', e)
-        if self.cfg.get('claim_credit', True):
-            try:
-                got = m.claim_credit()
-                if got is not None:
-                    self.log(f'Credit с шахты: +{got}')
-                    self.out['mine_credit'] = got
-            except MineError as e:
-                if 'nothing' not in str(e) and 'already' not in str(e):
-                    self.log(f'Credit с шахты: {e}')
-                    self.mark_failed('mine', e)
         self.out['crew'] = m.state.get('energy')
 
     # ---------- deep core ----------
@@ -386,6 +396,12 @@ class Bot:
             items.append(('daily-word', day, None))
         st, a = self.c.json('GET', '/api/achievements')
         for it in (a.get('items') or []) if st == 200 else []:
+            if it.get('grade') is not None and it.get('completedAt') and it.get('state') not in ('progress', 'claimed') \
+                    and it.get('claimState') not in ('confirmed', 'included'):
+                # check-ins/digs/refined/registered pay Goods of a grade, the ore kind is chosen on the site
+                self.log(f'достижение {it["id"]}: награда товаром {it.get("quantity")}× {("C", "B", "A", "S", "SS", "SSS")[it["grade"]]} — '
+                         f'забери вручную (Materials → Collection), выбери руду с самым низким сортом')
+                continue
             if it.get('completedAt') and it.get('claimState') not in ('confirmed', 'included') \
                     and not it.get('groupingBlocked') and it.get('state') not in ('progress', 'claimed'):
                 items.append(('achievements', it['id'], None))
@@ -579,14 +595,18 @@ class Bot:
             steps.append(('checkin_quest', self.crew_checkin))
         if self.cfg.get('quests', True):
             steps.append(('quests', lambda: self.claim_quests(True)))
-        if home.get('mineHeld'):
-            steps.append(('mine', self.mine))
-        else:
-            self.log('доступа к шахте нет (mineHeld=false) — без шахты')
+        # Deep Core and Credit rewards before the mine: the Market spends that Credit the same day
         if self.cfg.get('deep_core', True):
             steps.append(('deep_core', self.deep_core))
         if self.cfg.get('claim_rewards', True):
             steps.append(('rewards', self.claim_rewards))
+        if home.get('mineHeld'):
+            steps.append(('mine', self.mine))
+            if self.cfg.get('claim_rewards', True):
+                # refining opens Collection cells: their Credit (2.5k..50k) shows a few seconds later
+                steps.append(('rewards2', self.claim_rewards))
+        else:
+            self.log('доступа к шахте нет (mineHeld=false) — без шахты')
         if self.cfg.get('vote', True):
             steps.append(('vote', self.votes))
         steps.append(('referral', self.referral))

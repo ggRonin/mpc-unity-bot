@@ -17,13 +17,15 @@ DEFAULTS = {
     "register_ore": True,           # register raw ore (pays Credit for 15 days; the ore leaves the pile)
     "register_max_grade": 0,        # register only the remainder (< 5 of a kind) of grades up to this (0 = C);
     "register_keep_low": 0,         # ...minus this many kept back. Bought ore and full batches are refined
-    "pick_seam": True,              # dig the seam of the ore the Market buys (market_priority)
+    "pick_seam": True,              # dig the seam of the ore kind with the lowest Goods tier
     "two_carts": True,              # split the day's digs into two carts: twice the on-chain records
     "word": True,
     "quests": True,
     "link_quests": True,
+    "pickaxe": True,                # buy pickaxe levels with Credit before the Market (better dig odds)
+    "pickaxe_max_level": 3,         # up to this level: 2000 + 5000 + 12000 Credit (pays back in ~4/8/17 days)
     "market": True,                 # buy ore with Credit for refining (highest affordable grade, batches of 5)
-    "market_priority": [2, 0, 1],   # ore kinds to buy and refine first: 2 Rare earth, 0 Silica, 1 Lithium
+    "market_priority": [2, 0, 1],   # tie order (lowest Goods tier goes first): 2 Rare earth, 0 Silica, 1 Lithium
     "market_daily_budget": None,    # Credit a day for the Market (None: everything above market_keep_credit)
     "market_max_grade": 2,          # highest grade to buy: 0 C, 1 B, 2 A
     "market_keep_credit": 500,      # never go below this

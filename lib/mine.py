@@ -23,6 +23,9 @@ SHIP_RUNS = 2
 SHIP_BATCH = 20
 MAX_TIER = 5
 MARKET_TOP_GRADE = 2          # the Market sells grades C, B, A
+# Credit to reach each pickaxe level (site: 663681.f). A level moves dig odds from C to A/S/SS/SSS
+# (bonus share 0.06, 0.13, 0.21, 0.30 ... 1.0 of +2.4% A, +0.35% S, +0.15% SS, +~0.22% SSS)
+PICKAXE_COST = [0, 2000, 5000, 12000, 25000, 50000, 90000, 150000, 240000, 360000, 550000]
 
 
 def ore_price(grade):
@@ -160,13 +163,23 @@ class Mine:
         self.log(f'шахта: дописал зависшую копку ({n})')
         return n
 
+    def breadth_order(self, priority=(2, 0, 1), planned=None):
+        """Ore kinds by the highest Goods tier made so far, lowest first (ties: `priority`). Collection pays
+        for every (ore, tier) Goods cell discovered (3/6/9/12/15/18 cells: 2.5k..50k Credit) and each tier costs
+        x5 the one below, so all three kinds go up a tier before any goes further; that also wakes all three
+        traits. `planned` adds ore already bought today (ore -> grade)."""
+        planned = planned or {}
+        tiers = {o: max(self.best_tier(o), planned.get(o, -1)) for o in priority}
+        left = [o for o in priority if tiers[o] < MAX_TIER] or list(priority)
+        return sorted(left, key=lambda o: (tiers[o], priority.index(o)))
+
     def pick_seam(self, priority=(2, 0, 1)):
-        """Before the first dig of the day: set the seam to the first ore kind of `priority` not yet refined to
-        the top tier. Returns the ore picked, or None when the seam is already set or locked for the day."""
+        """Before the first dig of the day: set the seam (60% of dug ore) to the kind with the lowest Goods tier
+        (breadth_order). Returns the ore picked, or None when the seam is already set or locked for the day."""
         s = self.state
         if s.get('veinLocked') or s.get('mined'):
             return None
-        o = next((x for x in priority if self.best_tier(x) < MAX_TIER), priority[0])
+        o = self.breadth_order(priority)[0]
         if s.get('vein') == o:
             return None
         # one try only: if the server does not take it, the day is dug on the current seam
@@ -345,16 +358,19 @@ class Mine:
         tiers = [p['tier'] for p in self.state.get('prod') or [] if p.get('o') == o and not p.get('consumed')]
         return max(tiers) if tiers else -1
 
-    def buy_plan(self, priority, budget, max_grade=MARKET_TOP_GRADE):
-        """Ore to buy for refining: for the first kind in `priority` not at the top tier, the highest grade of
-        which whole batches of 5 (with the ore of that grade already held) fit the budget and one order (20).
-        Refining 5 ore of grade G gives a Good of tier G, and prices grow x5 a grade like the tiers do, so a
-        higher grade costs the same per tier and skips days of step-ups."""
+    def buy_plan(self, priority, budget, max_grade=MARKET_TOP_GRADE, planned=None):
+        """Ore to buy for refining. Kind: the lowest Goods tier first (breadth_order). Grade: the next tier that
+        kind has not made yet (never skip a Collection cell), at most `max_grade`; if 5 of it do not fit the
+        budget, the highest grade that does (it steps up later). Whole batches of 5 with the ore of that grade
+        already held, one order (20) at most. 5 ore of grade G make a Good of tier G and prices grow x5 a grade
+        like the tiers, so Credit per tier is the same whichever grade is bought."""
         raw = self.state.get('raw') or {}
-        for o in priority:
-            if self.best_tier(o) >= MAX_TIER:
+        planned = planned or {}
+        for o in self.breadth_order(priority, planned):
+            top = max(self.best_tier(o), planned.get(o, -1))
+            if top >= MAX_TIER:
                 continue
-            for g in range(max_grade, -1, -1):
+            for g in range(min(max_grade, top + 1), -1, -1):
                 can = min(SHIP_BATCH, budget // ore_price(g))
                 have = raw.get(f'{o}:{g}', 0)
                 n = can - (have + can) % 5
@@ -366,6 +382,7 @@ class Mine:
         """Buys ore for refining from the Credit above `keep` (and within `budget` if set).
         Returns [(ore, grade, units, credit spent)]."""
         bought = []
+        planned = {}
         while (self.state.get('runs') or {}).get('ship', 0) < SHIP_RUNS:
             if self.state.get('hold'):
                 o, g, n = None, None, sum(self.state['hold'].values())    # an order loaded earlier, never sent
@@ -373,9 +390,11 @@ class Mine:
                 room = self.state.get('credit', 0) - keep
                 if budget is not None:
                     room = min(room, budget)
-                o, g, n = self.buy_plan(priority, room, max_grade)
+                o, g, n = self.buy_plan(priority, room, max_grade, planned)
                 if not n:
                     break
+                if n >= 5:
+                    planned[o] = max(planned.get(o, -1), g)
                 self.apply([{'t': 'loadHold', 'ore': o, 'grade': g}] * n)
             cost = sum(ore_price(int(k.split(':')[1])) * v for k, v in (self.state.get('hold') or {}).items())
             if not cost:
@@ -385,6 +404,55 @@ class Mine:
             if budget is not None:
                 budget -= cost
         return bought
+
+    # ---------- pickaxe ----------
+    def pickaxe(self):
+        """{'level', 'balance', 'purchasesOpen', 'last'} or None."""
+        st, d = self.c.json('GET', '/my-mine/pickaxe')
+        return d if st == 200 and isinstance(d, dict) and 'level' in d else None
+
+    def upgrade_pickaxe(self, max_level=3, keep=500):
+        """Buys pickaxe levels one by one up to `max_level` while the Credit above `keep` pays for them.
+        The upgrade is an order signed by the wallet (no gas): prepare -> sign typed data -> submit, then the
+        level is polled. Returns the level reached, or None when nothing was bought."""
+        reached = None
+        while True:
+            p = self.pickaxe()
+            if not p or not p.get('purchasesOpen'):
+                return reached
+            level = int(p.get('level') or 0)
+            last = p.get('last') or {}
+            if level >= min(max_level, len(PICKAXE_COST) - 1) or last.get('state') == 'pending':
+                return reached
+            target = level + 1
+            cost = PICKAXE_COST[target]
+            if int(p.get('balance') or 0) - cost < keep:
+                return reached
+            self.wait_settled()
+            st, d = self.api('/my-mine/pickaxe', {'action': 'prepare', 'target': target})
+            if st != 200 or not d.get('orderId') or not d.get('typedData'):
+                raise MineError(f'pickaxe prepare: {st} {d.get("error") or d}')
+            td = d['typedData']
+            amount = int(td.get('message', {}).get('amount', -1))
+            if d.get('fromLevel') != level or amount != cost:
+                raise MineError(f'pickaxe: цена {amount} / уровень {d.get("fromLevel")} не совпали с {cost} / {level}')
+            sig = self.acc.sign_typed(td)
+            st, r = self.api('/my-mine/pickaxe', {'action': 'submit', 'orderId': d['orderId'], 'signature': sig},
+                             safe=False)
+            if st != 200 and r.get('error') not in ('order_pending', 'send_in_flight'):
+                raise MineError(f'pickaxe submit: {st} {r.get("error") or r}')
+            t0 = time.time()
+            while time.time() - t0 < 180:
+                time.sleep(6)
+                p = self.pickaxe()
+                if p and int(p.get('level') or 0) >= target:
+                    break
+            else:
+                self.log(f'кирка: уровень {target} ещё подтверждается')
+                return reached
+            reached = target
+            self.log(f'кирка: уровень {target} за {cost} Credit')
+            self.ready()
 
     def owed(self):
         s = self.state
