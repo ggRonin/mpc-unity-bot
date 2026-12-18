@@ -6,11 +6,25 @@ bypass, чтобы globalmpc ни от чего не зависел). Нужен
 Чтобы кука _vcrcs держалась, во всех запросах сессии должен быть один и тот же User-Agent, поэтому сессия
 у нас — постоянный Windows-Chrome той же версии, что TLS-отпечаток curl_cffi.
 """
+import functools
+import subprocess
+
 from . import vercel
 from .vercel import VercelError  # noqa: F401 — реэкспорт для lib/http.py
 
 SITE = "https://app.globalmpc.tech"
 PAGE = SITE + "/"
+
+
+@functools.lru_cache(maxsize=1)
+def ready() -> bool:
+    """Есть всё для прохода: снимок машины и Node с --permission (>= 22.13). Проверяется один раз за запуск."""
+    if not vercel.MACHINE_JSON.exists():
+        return False
+    try:
+        return subprocess.run(["node", "--permission", "-e", "0"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def persona(address: str):

@@ -24,8 +24,11 @@ def pick(n):
 
 
 def client(acc):
-    if not http.ensure_proxy(acc):
-        sys.exit('нет рабочего прокси')
+    try:
+        if not http.ensure_proxy(acc):
+            sys.exit('нет рабочего прокси')
+    except http.SiteDown as e:
+        sys.exit(f'{e} — попробуй позже')
     c = http.Client(acc)
     c.login()
     return c

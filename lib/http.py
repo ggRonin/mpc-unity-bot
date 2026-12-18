@@ -31,6 +31,10 @@ class Blocked(Exception):
     """The proxy is behind Vercel's Security Checkpoint."""
 
 
+class SiteDown(Exception):
+    """The site itself answers 5xx: the proxies are fine, there is nothing to do but wait."""
+
+
 def chrome_version():
     try:
         with open(CHROME_VERSION_FILE, encoding='utf-8') as f:
@@ -43,41 +47,68 @@ def is_checkpoint(r):
     return r.status_code in (429, 403) and 'Security Checkpoint' in r.text[:4000]
 
 
-def proxy_ok(proxy, tries=2):
-    """True: прокси годен (сайт отвечает, либо показывает чекпойнт, который мы умеем пройти).
-    False: сайт отдаёт чекпойнт, а пройти его нечем (нет node). None: прокси мёртв.
+def can_solve():
+    """True when the bot can pass the checkpoint itself: the solver, Node >= 22.13 and the machine snapshot."""
+    return checkpoint is not None and checkpoint.ready()
 
-    Раньше чекпойнт означал негодный прокси и его меняли; теперь мы его проходим, поэтому прокси с
-    чекпойнтом оставляем — иначе впустую жгли бы пул (чекпойнт ловят ~80% IP)."""
+
+def proxy_state(proxy, tries=2):
+    """What the site answers through the proxy: 'ok', 'challenge' (Vercel checkpoint), 'site_down' (the site
+    itself answers 5xx: the proxy works) or 'dead' (no answer at all)."""
     px = 'http://' + proxy
-    dead = 0
+    state = 'dead'
     for _ in range(tries):
         net.wait_online()
         try:
             r = requests.get(SITE + '/api/quiz/today', impersonate='chrome', timeout=25,
                              proxies={'http': px, 'https': px})
         except Exception:
-            dead += 1
             continue
         if is_checkpoint(r):
-            return True if checkpoint is not None else False
+            return 'challenge'
         if r.status_code < 500:
+            return 'ok'
+        state = 'site_down'
+        time.sleep(3)
+    return state
+
+
+CLEAN_TRIES = 15      # after a failed checkpoint: spares probed in search of one without it
+
+
+def ensure_proxy(acc, max_spares=60, swap=False):
+    """Keeps the account's proxy if it is usable, otherwise moves the account to a working spare.
+    A proxy behind the checkpoint is usable only when the bot can pass it (can_solve).
+    swap=True: the checkpoint was not passed through this proxy, so it is replaced without asking again; a spare
+    without the checkpoint is preferred. Raises SiteDown when the site answers 5xx: no proxy is to blame."""
+    solvable = can_solve()
+    tail = acc.proxy.split('@')[-1]
+    if swap:
+        log(acc.tag, f'прокси …{tail}: проверка Vercel не пройдена — ищу замену')
+    else:
+        state = proxy_state(acc.proxy)
+        if state == 'ok' or (state == 'challenge' and solvable):
             return True
-    return None if dead == tries else False
-
-
-def ensure_proxy(acc, max_spares=60):
-    """Keeps the account's proxy if the site answers through it, otherwise moves it to a working spare."""
-    ok = proxy_ok(acc.proxy)
-    if ok:
-        return True
-    log(acc.tag, f'прокси …{acc.proxy.split("@")[-1]} {"заблокирован Vercel" if ok is False else "не отвечает"} — ищу замену')
-    for cand in accounts.spare_candidates()[:max_spares]:
-        r = proxy_ok(cand, tries=1)
-        if r:
+        if state == 'site_down':
+            raise SiteDown('сайт отвечает ошибкой 5xx')
+        log(acc.tag, f'прокси …{tail} {"заблокирован Vercel" if state == "challenge" else "не отвечает"} — ищу замену')
+    fallback = None
+    for i, cand in enumerate(accounts.spare_candidates()[:max_spares]):
+        if fallback and i >= CLEAN_TRIES:
+            break
+        state = proxy_state(cand, tries=1)
+        if state == 'site_down':
+            raise SiteDown('сайт отвечает ошибкой 5xx')
+        if state == 'ok' or (state == 'challenge' and solvable and not swap):
             accounts.replace_proxy(acc, cand)
             return True
+        if state == 'challenge' and solvable:
+            fallback = fallback or cand
+            continue
         accounts.mark_bad(cand)
+    if fallback:
+        accounts.replace_proxy(acc, fallback)
+        return True
     log(acc.tag, 'рабочих запасных прокси не нашлось')
     return False
 

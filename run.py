@@ -19,7 +19,7 @@ import time
 
 from lib import accounts, http, net
 from lib.bot import Bot
-from lib.http import Blocked
+from lib.http import Blocked, SiteDown
 from lib.log import ROOT, log
 from lib.settings import settings
 
@@ -67,8 +67,14 @@ async def play_once(acc, day, sem):
                 return await asyncio.to_thread(lambda: Bot(acc).run())
             except Blocked as e:
                 log(acc.tag, f'{e}: меняю прокси')
-                await asyncio.to_thread(accounts.mark_bad, acc.proxy)
-                await asyncio.to_thread(http.ensure_proxy, acc)
+                try:
+                    await asyncio.to_thread(lambda: http.ensure_proxy(acc, swap=True))
+                except SiteDown:
+                    pass      # the next attempt sees it too and waits
+            except SiteDown as e:
+                log(acc.tag, f'{e} — прокси не трогаю' + (', жду 10 мин' if attempt < 2 else ''))
+                if attempt < 2:
+                    await asyncio.sleep(600)
             except Exception as e:
                 if net.is_network_error(e) and not net.online():
                     log(acc.tag, 'пропал интернет — повторю, когда он вернётся')
