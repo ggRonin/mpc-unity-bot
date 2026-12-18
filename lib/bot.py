@@ -1,14 +1,14 @@
 """One account's daily round over plain HTTP (no browser).
 
 sign in (SIWE) → participation sync → Daily Word → both check-ins → quests (links opened, then rewards via
-relay) → Deep Core (3 runs) → Credit claims (Deep Core, Word, achievements) → mine: day turn, seam, digs, carts →
+relay) → Deep Core (3 runs) → Crystal Run (3 runs) → Credit claims (Deep Core, Crystal Run, Word, achievements) → mine: day turn, seam, digs, carts →
 claim Credit → pickaxe levels → Market (breadth first) → refine → register → Credit claims again (Collection) →
 open votes → quests again. Each step is limited in attempts; a failed step is
 logged and the round goes on."""
 import random
 import time
 
-from . import checkin, deepcore, rewards, word
+from . import checkin, crystalrun, deepcore, rewards, word
 from .http import Blocked, Client
 from .log import log
 from .mine import Mine, MineError
@@ -374,6 +374,48 @@ class Bot:
         self.out['core'] = played
         self.dc_state = g
 
+    # ---------- crystal run ----------
+    def crystal_run(self):
+        """Three rewarded 90 s runs a day, played in real time (lib/crystalrun.py)."""
+        played = 0
+        for _ in range(6):                    # 3 runs, with room for resuming an interrupted one
+            st, g = self.c.json('GET', '/api/crystal-run')
+            if st != 200:
+                self.log(f'Crystal Run недоступен: {st} {g.get("error") or ""}')
+                self.mark_failed('crystal_run', f'{st} {g.get("error")}')
+                break
+            if g.get('rules') != crystalrun.RULES or g.get('protocol') != crystalrun.PROTOCOL:
+                self.log(f'Crystal Run: правила изменились ({g.get("rules")}/{g.get("protocol")}) — пропуск')
+                break
+            runs = g.get('runs') or []
+            if not g.get('current'):
+                if len(runs) >= 3:
+                    break
+                if g.get('startsPaused'):
+                    self.log('Crystal Run: старты на паузе')
+                    break
+                body = {'slot': len(runs) + 1, 'moves': '', 'wallet': g['wallet'], 'day': g['day'],
+                        'rules': crystalrun.RULES, 'protocol': crystalrun.PROTOCOL}
+                st, g2 = self.c.json('POST', '/api/crystal-run', body)
+                if st != 200 or not g2.get('current'):
+                    self.log(f'Crystal Run: старт не удался {st} {g2.get("error") or ""}')
+                    self.mark_failed('crystal_run', f'{st} {g2.get("error")}')
+                    break
+                g = g2
+            slot = g['current']['slot']
+            try:
+                g = crystalrun.play(self.c, g, self.cfg.get('crystal_run_score', [17000, 20000]))
+            except crystalrun.RunError as e:
+                self.log(f'Crystal Run: забег {slot} прерван — {e}')
+                time.sleep(random.uniform(5, 10))
+                continue                      # the server keeps the verified part; ask it what is left
+            done = next((r for r in g.get('runs') or [] if r.get('slot') == slot), {})
+            played += 1
+            how = 'шахта пройдена' if done.get('cleared') else 'прерван' if done.get('interrupted') else 'дракон догнал'
+            self.log(f'Crystal Run: забег {slot}/3 — {done.get("score")} очков, +{done.get("credit")} Credit ({how})')
+            time.sleep(random.uniform(3, 8))
+        self.out['crystal'] = played
+
     def claim_rewards(self):
         """Credit rewards waiting for a claim: Deep Core days, Daily Word days, finished achievements."""
         got = []
@@ -387,6 +429,14 @@ class Bot:
                 cl = r.get('claim') or {}
                 if cl.get('state') not in ('confirmed', 'included'):
                     items.append(('deep-core', r.get('day'), cl.get('rewardId')))
+        st, g = self.c.json('GET', '/api/crystal-run') if self.cfg.get('crystal_run', True) else (0, {})
+        if st == 200:
+            runs = g.get('runs') or []
+            if len(runs) >= 3 and all(r.get('credit') is not None for r in runs):
+                items.append(('crystal-run', g['day'], None))
+            for r in g.get('rewards') or []:
+                if (r.get('claim') or {}).get('state') not in ('confirmed', 'included'):
+                    items.append(('crystal-run', r.get('day'), None))
         st, wt = self.c.json('GET', '/api/word/today')
         if st == 200 and wt.get('status') == 'solved':
             items.append(('daily-word', wt.get('day'), None))     # today's solved word pays Credit at once
@@ -598,6 +648,8 @@ class Bot:
         # Deep Core and Credit rewards before the mine: the Market spends that Credit the same day
         if self.cfg.get('deep_core', True):
             steps.append(('deep_core', self.deep_core))
+        if self.cfg.get('crystal_run', True):
+            steps.append(('crystal_run', self.crystal_run))
         if self.cfg.get('claim_rewards', True):
             steps.append(('rewards', self.claim_rewards))
         if home.get('mineHeld'):
