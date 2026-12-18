@@ -166,12 +166,13 @@ def replay(moves, track):
 
 
 def _value(s, goal, start_inputs):
-    """Stay alive, follow the pace of points, few key presses, be in the middle lane."""
+    """Stay alive, follow the pace of points, few key presses, be in the middle lane. The magnet takes every ore
+    for 10 s and throws the score far over the goal, so it is avoided like the ore above the pace."""
     if s.caught:
         return -1e9 + s.tick
     pace = goal * s.tick / TICKS
-    v = min(s.score, pace) - 0.5 * max(0, s.score - pace)
-    return v - 4000 * bool(s.danger) + (3 * min(s.combo, 40) if s.score < pace else 0) + 0.1 * (s.magnet + s.fire + s.drill) \
+    v = min(s.score, pace) - 2 * max(0, s.score - pace) - 20 * max(0, s.score - goal)
+    return v - 4000 * bool(s.danger) - 15 * s.magnet + 0.1 * (s.fire + s.drill) \
         - 4 * (s.inputs - start_inputs) - 5 * abs(s.lane)
 
 
@@ -213,6 +214,9 @@ def plan(state, track, goal, horizon=70, beam=48):
                     break
         front = keep
     s, h = max(front, key=lambda e: _value(e[0], goal, base))
+    if beam < 400 and (s.caught or s.danger > state.danger):
+        # every way found gets hurt: look wider before accepting it
+        return plan(state, track, goal, horizon, beam * 3)
     moves = []
     while h is not None:
         h, m = h
@@ -224,12 +228,18 @@ class RunError(Exception):
     pass
 
 
-def play(c, game, score_range=(17000, 20000)):
+def goal_for(lo, hi):
+    """Points to collect before the 3000 end bonus. One ore late in a run is up to ~500 points."""
+    edge = min(250, (hi - lo) // 4)
+    return random.randint(lo + edge, hi - edge) - 3000
+
+
+def play(c, game, score_range=(19000, 20000)):
     """Plays the open run of `game` (an /api/crystal-run answer with `current`) in real time, like the site:
     reserve a lease with the first move, then commit 20 moves per second, each commit naming the next lease.
     Returns the last answer of the server."""
     lo, hi = score_range
-    goal = random.randint(lo, hi) - 3000
+    goal = goal_for(lo, hi)
     slot = game['current']['slot']
     base = {'slot': slot, 'wallet': game['wallet'], 'day': game['day'], 'rules': RULES, 'protocol': PROTOCOL}
     seeds = {}

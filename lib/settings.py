@@ -23,7 +23,7 @@ DEFAULTS = {
     "quests": True,
     "link_quests": True,
     "pickaxe": True,                # buy pickaxe levels with Credit before the Market (better dig odds)
-    "pickaxe_max_level": 3,         # up to this level: 2000 + 5000 + 12000 Credit (pays back in ~4/8/17 days)
+    "pickaxe_max_level": 3,         # up to this level: 2000 + 5000 + 12000 Credit (average payback ~6/13/27 days)
     "market": True,                 # buy ore with Credit for refining (highest affordable grade, batches of 5)
     "market_priority": [2, 0, 1],   # tie order (lowest Goods tier goes first): 2 Rare earth, 0 Silica, 1 Lithium
     "market_daily_budget": None,    # Credit a day for the Market (None: everything above market_keep_credit)
@@ -32,7 +32,7 @@ DEFAULTS = {
     "deep_core": True,              # 3 Deep Core runs a day (up to 2000 Credit each)
     "deep_core_score": [17000, 20000],  # final score range of a run (10 points = 1 Credit, end bonus included)
     "crystal_run": True,            # 3 Crystal Run runs a day, 90 s each in real time (up to 2000 Credit each)
-    "crystal_run_score": [17000, 20000],  # points to aim at, end bonus included (a run may end above it)
+    "crystal_run_score": [19000, 20000],  # points to aim at, end bonus included (10 points = 1 Credit)
     "claim_rewards": True,          # collect Credit: Deep Core, Daily Word, achievements
     "vote": True,                   # vote in open proposals (random choice)
     "onchain_checkin": True,        # Pre CheckIn on opBNB: one checkIn() tx a day (gas in opBNB BNB)

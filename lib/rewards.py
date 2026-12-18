@@ -43,9 +43,10 @@ def claim_credit(c, service, label):
         time.sleep(delay)
         delay = min(delay * 2, 15)
     got = (r.get('claim') or {}).get('state')
-    if got in FINAL:
-        return True, got
-    return wait_claim(c, claim['rewardId'])
+    ok, info = (True, got) if got in FINAL else wait_claim(c, claim['rewardId'])
+    if ok:
+        c.claimed = getattr(c, 'claimed', 0) + int(claim.get('amount') or 0)    # see Mine.wait_rewards
+    return ok, info
 
 
 def wait_claim(c, reward_id, tries=12):

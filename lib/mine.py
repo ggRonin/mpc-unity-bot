@@ -454,6 +454,17 @@ class Mine:
             self.log(f'кирка: уровень {target} за {cost} Credit')
             self.ready()
 
+    def wait_rewards(self, target, timeout=150):
+        """Credit claimed a moment ago (Deep Core, Crystal Run...) reaches the mine with a delay: wait until its
+        running total of rewards is at `target`, or the Market and the pickaxe would miss that Credit today."""
+        t0 = time.time()
+        while (self.state.get('rewardEarned') or 0) < target:
+            if time.time() - t0 > timeout:
+                return False
+            time.sleep(6)
+            self.ready()
+        return True
+
     def owed(self):
         s = self.state
         return bool(s.get('assets') or (s.get('registrationSummary') or {}).get('count')

@@ -28,6 +28,8 @@ class Bot:
         self.cfg = settings()
         self.c = Client(acc)
         self.out = {}
+        self.stuck = set()       # Credit claims the server holds: not worth another pass today
+        self.reward_target = 0    # what the mine's reward total must reach after this round's Credit claims
         self.failed = set()      # steps the server refused (503, relayer_busy...): worth another pass later
 
     def log(self, msg):
@@ -276,6 +278,9 @@ class Bot:
                 if 'nothing' not in str(e) and 'already' not in str(e):
                     self.log(f'Credit с шахты: {e}')
                     self.mark_failed('mine', e)
+        if (self.cfg.get('pickaxe', True) or self.cfg.get('market', True)) \
+                and not m.wait_rewards(self.reward_target):
+            self.log('шахта ещё не видит забранные Credit — трачу то, что есть')
         if self.cfg.get('pickaxe', True):
             # the best use of Credit first: a level pays back in days (more A/S/SS/SSS ore on every dig)
             try:
@@ -403,8 +408,9 @@ class Bot:
                     break
                 g = g2
             slot = g['current']['slot']
+            self.log(f'Crystal Run: забег {slot}/3 начат, займёт около 2–2,5 мин')
             try:
-                g = crystalrun.play(self.c, g, self.cfg.get('crystal_run_score', [17000, 20000]))
+                g = crystalrun.play(self.c, g, self.cfg.get('crystal_run_score', [19000, 20000]))
             except crystalrun.RunError as e:
                 self.log(f'Crystal Run: забег {slot} прерван — {e}')
                 time.sleep(random.uniform(5, 10))
@@ -455,23 +461,33 @@ class Bot:
             if it.get('completedAt') and it.get('claimState') not in ('confirmed', 'included') \
                     and not it.get('groupingBlocked') and it.get('state') not in ('progress', 'claimed'):
                 items.append(('achievements', it['id'], None))
-        seen = set()
+        seen, base, before = set(), None, getattr(self.c, 'claimed', 0)
         for service, label, rid in items:
             if (service, label) in seen or label is None:
                 continue
             seen.add((service, label))
+            if base is None:
+                try:
+                    m = Mine(self.c)
+                    m.ready()
+                    base = m.state.get('rewardEarned') or 0
+                except Exception:
+                    base = 0                  # no access to the mine: nothing to wait for
             ok, info = rewards.claim_credit(self.c, service, label)
             if ok:
                 got.append(f'{service}:{label}')
                 self.log(f'Credit забран: {service} {label} ({info})')
             elif info in ('failed', 'send_in_flight', 'confirming'):
                 # the server holds an earlier failed claim and refuses a new one: no use retrying today
+                self.stuck.add((service, label))
                 self.log(f'Credit {service} {label}: завис на сервере ({info}) — попробую при следующем запуске')
             elif info not in ('already', 'nothing_to_claim', 'not_found', 'not_eligible', 'no_reward', 'too_early'):
                 self.log(f'Credit {service} {label}: {info}')
                 self.failed.add('rewards')
             time.sleep(1.5)
-        self.out['claims'] = len(got)
+        if base:
+            self.reward_target = base + getattr(self.c, 'claimed', 0) - before
+        self.out['claims'] = self.out.get('claims', 0) + len(got)
 
     def votes(self):
         st, d = self.c.json('GET', '/api/vote/proposals')
@@ -593,6 +609,12 @@ class Bot:
                 todo.add('mine')
         if 'checkin_quest' in self.steps_on and self.crew_can_checkin():
             todo.add('checkin_quest')
+        if 'rewards' in self.steps_on:
+            # a Collection cell opened by the last refine may count a minute after the rewards step
+            st, a = self.c.json('GET', '/api/achievements')
+            for it in (a.get('items') or []) if st == 200 else []:
+                if it.get('state') == 'available' and it.get('credit') and ('achievements', it['id']) not in self.stuck:
+                    todo.add('rewards')
         # an unfinished check-in relay that is still confirming is not a reason
         return sorted(todo)
 
