@@ -421,7 +421,7 @@ class Bot:
             slot = g['current']['slot']
             self.log(f'Crystal Run: забег {slot}/3 начат, займёт около 2–2,5 мин')
             try:
-                g = crystalrun.play(self.c, g, self.cfg.get('crystal_run_score', [19000, 20000]))
+                g = crystalrun.play(self.c, g, self.cfg.get('crystal_run_score', [19070, 20000]))
             except crystalrun.RunError as e:
                 self.log(f'Crystal Run: забег {slot} прерван — {e}')
                 time.sleep(random.uniform(5, 10))

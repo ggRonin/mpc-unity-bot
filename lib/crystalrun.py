@@ -228,13 +228,17 @@ class RunError(Exception):
     pass
 
 
+MAX_PAID = 20000        # a run pays 2000 Credit at most
+
+
 def goal_for(lo, hi):
-    """Points to collect before the 3000 end bonus. One ore late in a run is up to ~500 points."""
-    edge = min(250, (hi - lo) // 4)
-    return random.randint(lo + edge, hi - edge) - 3000
+    """Points to collect before the 3000 end bonus. A run ends from ~200 points under the goal to just over it,
+    and points above MAX_PAID are paid as MAX_PAID, so a range up to it may aim slightly higher."""
+    top = hi + 100 if hi >= MAX_PAID else hi
+    return random.randint(min(lo + 200, top), top) - 3000
 
 
-def play(c, game, score_range=(19000, 20000)):
+def play(c, game, score_range=(19070, 20000)):
     """Plays the open run of `game` (an /api/crystal-run answer with `current`) in real time, like the site:
     reserve a lease with the first move, then commit 20 moves per second, each commit naming the next lease.
     Returns the last answer of the server."""

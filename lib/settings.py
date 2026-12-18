@@ -34,7 +34,7 @@ DEFAULTS = {
     "deep_core": True,              # 3 Deep Core runs a day (up to 2000 Credit each)
     "deep_core_score": [17000, 20000],  # final score range of a run (10 points = 1 Credit, end bonus included)
     "crystal_run": True,            # 3 Crystal Run runs a day, 90 s each in real time (up to 2000 Credit each)
-    "crystal_run_score": [19000, 20000],  # points to aim at, end bonus included (10 points = 1 Credit)
+    "crystal_run_score": [19070, 20000],  # points to aim at, end bonus included (10 points = 1 Credit)
     "claim_rewards": True,          # collect Credit: Deep Core, Daily Word, achievements
     "vote": True,                   # vote in open proposals (random choice)
     "onchain_checkin": True,        # Pre CheckIn on opBNB: one checkIn() tx a day (gas in opBNB BNB)
