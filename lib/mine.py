@@ -23,6 +23,8 @@ SHIP_RUNS = 2
 SHIP_BATCH = 20
 MAX_TIER = 5
 MARKET_TOP_GRADE = 2          # the Market sells grades C, B, A
+REGISTER_DAYS = 15            # a registered ore pays 1/15 of 45*5^grade a day, then it is gone
+RARE_GRADE = 4                # SS and up: 5 of a kind never come together, registering one pays 28k / 140k Credit
 # Credit to reach each pickaxe level (site: 663681.f). A level moves dig odds from C to A/S/SS/SSS
 # (bonus share 0.06, 0.13, 0.21, 0.30 ... 1.0 of +2.4% A, +0.35% S, +0.15% SS, +~0.22% SSS)
 PICKAXE_COST = [0, 2000, 5000, 12000, 25000, 50000, 90000, 150000, 240000, 360000, 550000]
@@ -325,26 +327,59 @@ class Mine:
             self.ready()
         return d
 
-    def register_marks(self, max_grade=0, keep_low=0):
+    def registrations(self, day=None):
+        """Registered ore still paying on `day` (or due to start): {ore: {'count', 'a_day', 'ends'}} where `ends`
+        is the last UTC day the kind pays if nothing more is registered."""
+        day = utc_day() if day is None else day
+        s = self.state
+        out = {}
+        for a in (s.get('assets') or []) + ((s.get('registrationSummary') or {}).get('groups') or []):
+            last = a['from'] + REGISTER_DAYS - 1
+            if last < day:
+                continue
+            r = out.setdefault(a['o'], {'count': 0, 'a_day': 0, 'ends': 0})
+            n = a.get('count', 1)
+            r['count'] += n
+            r['a_day'] += n * 45 * 5 ** a['g'] / REGISTER_DAYS
+            r['ends'] = max(r['ends'], last)
+        return out
+
+    def register_marks(self, max_grade=0, keep_low=0, rare=True, every_kind=True):
         """Which raw ore to register. Registering pays 45*5^grade Credit over 15 days, a third of what the
         Market asks for the same ore, while 5 ore of a grade refine into a Good: so only the remainder that
         cannot make a batch of 5 is registered, and only grades <= max_grade (C by default). Ore bought for
         refining, or left over because a refine failed, never comes here. keep_low: units of each kind of
-        those grades kept back anyway. At most one batch (20)."""
+        those grades kept back anyway. At most one batch (20).
+        rare: SS/SSS that do not make a batch of 5 are registered too (first in the batch).
+        every_kind: a kind with nothing paying after today gets one unit registered (C, else B), so that each of
+        Si/Li/RE always has a registration running."""
         marks = []
+        raw = self.state.get('raw') or {}
+        if rare:
+            for key, n in sorted(raw.items(), key=lambda kv: -int(kv[0].split(':')[1])):
+                o, g = map(int, key.split(':'))
+                if g >= RARE_GRADE and g > max_grade:
+                    marks += [{'t': 'markOre', 'ore': o, 'grade': g}] * (n % REFINE_NEED)
         for key, n in sorted((self.state.get('raw') or {}).items()):
             o, g = map(int, key.split(':'))
             if g > max_grade:
                 continue
             take = max(0, n % REFINE_NEED - keep_low)
             marks += [{'t': 'markOre', 'ore': o, 'grade': g}] * take
+        if every_kind:
+            covered = set(self.registrations(utc_day() + 1)) | {m['ore'] for m in marks}
+            covered |= {int(k.split(':')[0]) for k, n in (self.state.get('batch') or {}).items() if n}
+            for o in {0, 1, 2} - covered:
+                g = next((g for g in (0, 1) if raw.get(f'{o}:{g}', 0) > 0), None)
+                if g is not None:
+                    marks.insert(0, {'t': 'markOre', 'ore': o, 'grade': g})
         return marks[:ASSAY_BATCH]
 
-    def register_ore(self, max_grade=0, keep_low=0):
+    def register_ore(self, max_grade=0, keep_low=0, rare=True, every_kind=True):
         if (self.state.get('runs') or {}).get('assay', 0) >= ASSAY_RUNS:
             return 0
         room = ASSAY_BATCH - sum((self.state.get('batch') or {}).values())   # a batch may be half-marked already
-        marks = self.register_marks(max_grade, keep_low)[:max(0, room)]
+        marks = self.register_marks(max_grade, keep_low, rare, every_kind)[:max(0, room)]
         if marks:
             self.apply(marks)
         n = sum((self.state.get('batch') or {}).values())

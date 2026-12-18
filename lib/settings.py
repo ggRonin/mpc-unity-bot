@@ -16,6 +16,8 @@ DEFAULTS = {
     "claim_credit": True,
     "register_ore": True,           # register raw ore (pays Credit for 15 days; the ore leaves the pile)
     "register_max_grade": 0,        # register only the remainder (< 5 of a kind) of grades up to this (0 = C);
+    "register_rare": True,          # register SS/SSS ore that has no batch of 5 (28125 / 140625 Credit each)
+    "register_every_kind": True,    # keep at least one registration paying for each of Si/Li/RE
     "register_keep_low": 0,         # ...minus this many kept back. Bought ore and full batches are refined
     "pick_seam": True,              # dig the seam of the ore kind with the lowest Goods tier
     "two_carts": True,              # split the day's digs into two carts: twice the on-chain records

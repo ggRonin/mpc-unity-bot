@@ -321,14 +321,25 @@ class Bot:
                 self.mark_failed('mine', e)
         if self.cfg.get('register_ore', True):
             try:
-                n = m.register_ore(self.cfg.get('register_max_grade', 0), self.cfg.get('register_keep_low', 0))
+                n = m.register_ore(self.cfg.get('register_max_grade', 0), self.cfg.get('register_keep_low', 0),
+                                   self.cfg.get('register_rare', True), self.cfg.get('register_every_kind', True))
                 if n:
                     self.log(f'зарегистрировал руды: {n} (платит Credit 15 дней)')
                     self.out['registered'] = n
             except MineError as e:
                 self.log(f'регистрация руды: {e}')
                 self.mark_failed('mine', e)
+            self.log_registrations(m)
         self.out['crew'] = m.state.get('energy')
+
+    def log_registrations(self, m):
+        """What is paying from tomorrow on, and how many days each kind has left."""
+        tomorrow = int(time.time() // 86400) + 1
+        regs = m.registrations(tomorrow)
+        parts = [f'{name} {regs[o]["count"]} шт., ещё {regs[o]["ends"] - tomorrow + 1} дн.' if o in regs
+                 else f'{name} нет' for o, name in enumerate(('Si', 'Li', 'RE'))]
+        total = sum(r['a_day'] for r in regs.values())
+        self.log(f'регистрации: {"; ".join(parts)}; завтра ~{total:.0f} Credit')
 
     # ---------- deep core ----------
     def deep_core(self):

@@ -9,6 +9,8 @@
   "claim_credit": true,
   "register_ore": true,
   "register_max_grade": 0,
+  "register_rare": true,
+  "register_every_kind": true,
   "register_keep_low": 0,
   "pick_seam": true,
   "two_carts": true,
