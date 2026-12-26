@@ -19,12 +19,27 @@ PAGE = SITE + "/"
 @functools.lru_cache(maxsize=1)
 def ready() -> bool:
     """Есть всё для прохода: снимок машины и Node с --permission (>= 22.13). Проверяется один раз за запуск."""
+    return unready_reason() is None
+
+
+@functools.lru_cache(maxsize=1)
+def unready_reason() -> str | None:
+    """None, если решатель готов; иначе понятная причина, почему проход чекпойнта выключен."""
     if not vercel.MACHINE_JSON.exists():
-        return False
+        return (f"нет файла отпечатка {vercel.MACHINE_JSON.name} в lib/vercel/ "
+                f"(обнови бота: он теперь идёт в комплекте)")
     try:
-        return subprocess.run(["node", "--permission", "-e", "0"], capture_output=True, timeout=20).returncode == 0
+        r = subprocess.run(["node", "-v"], capture_output=True, timeout=20, text=True)
     except (OSError, subprocess.SubprocessError):
-        return False
+        return "не найден Node.js в PATH — поставь Node >= 22.13 с nodejs.org и перезапусти"
+    ver = (r.stdout or r.stderr or "").strip() or "?"
+    try:
+        ok = subprocess.run(["node", "--permission", "-e", "0"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    if not ok:
+        return f"Node {ver} слишком старый (нет --permission) — нужен Node >= 22.13"
+    return None
 
 
 def persona(address: str):

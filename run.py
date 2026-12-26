@@ -160,6 +160,11 @@ async def main():
     if not accs:
         sys.exit('нет аккаунтов: создай accounts.txt по образцу accounts.example.txt')
     log('run', f'аккаунтов: {len(accs)}')
+    if not http.can_solve():
+        from lib import checkpoint
+        reason = checkpoint.unready_reason() if checkpoint else 'модуль решателя не загрузился'
+        log('run', f'⚠ решатель Vercel-чекпойнта ВЫКЛЮЧЕН: {reason}. '
+                   f'Прокси за проверкой (почти все) работать не будут.')
     net.wait_online('run')
     if not loop:
         await round_for(accs, utc_day(), cfg, spread, threads, force='force' in args)
