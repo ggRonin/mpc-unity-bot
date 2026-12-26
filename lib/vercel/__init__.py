@@ -128,11 +128,45 @@ def machine(key: str) -> dict:
             "dpr": dpr, "hardwareConcurrency": _CORES[h[3] % len(_CORES)], "deviceMemory": _MEMORY[h[4] % len(_MEMORY)]}
 
 
+# ── GPU аккаунта: пул реальных Windows-ANGLE/D3D11 отпечатков, по одному на адрес ─────────────────────
+# Параметры MAX_* у этих GPU в Chrome/ANGLE одинаковы — различаются только unmasked vendor/renderer (а в
+# настоящем браузере ещё и canvas). Выбор по адресу не даёт отгруженному в репозиторий отпечатку быть
+# единой общей «подписью», при этом каждое значение остаётся реальным согласованным профилем.
+_GPUS = (
+    ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) UHD Graphics (0x00009A68) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F82) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce GTX 1060 6GB (0x00001C03) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon(TM) Graphics (0x0000164C) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    ("Google Inc. (AMD)", "ANGLE (AMD, Radeon RX 580 Series (0x000067DF) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+)
+
+try:
+    _BASE_MACHINE = json.loads(MACHINE_JSON.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _BASE_MACHINE = {"webgl": {}, "canvas": None}
+
+
+def gpu_webgl(key: str) -> dict:
+    """WebGL аккаунта: базовый снимок с unmasked vendor/renderer, выбранными по адресу из пула."""
+    h = hashlib.sha256(f"vercel-gpu:{(key or '').lower()}".encode()).digest()
+    vendor, renderer = _GPUS[h[0] % len(_GPUS)]
+    w = dict(_BASE_MACHINE.get("webgl") or {})
+    w["UNMASKED_VENDOR_WEBGL"] = vendor
+    w["UNMASKED_RENDERER_WEBGL"] = renderer
+    return w
+
+
 def env_for(p: Persona, key: str) -> dict:
-    """Окружение решателя: navigator — как заголовки сессии, экран и железо — постоянные у аккаунта."""
+    """Окружение решателя: navigator — как заголовки сессии; экран/железо и GPU — постоянные у аккаунта
+    (GPU выбирается по адресу из пула и перекрывает значения из vercel_machine.json)."""
+    w = gpu_webgl(key)
     return {"userAgent": p.user_agent, "brands": [list(b) for b in p.brands], "platform": "Win32",
             "uaPlatform": "Windows", "language": p.languages[0] if p.languages else "en-US",
-            "languages": p.languages, **machine(key)}
+            "languages": p.languages, "webgl": w, "webglVendor": w.get("VENDOR", "WebKit"),
+            "webglRenderer": w.get("RENDERER", "WebKit WebGL"), **machine(key)}
 
 
 # ── диагностика и разбор ─────────────────────────────────────────────────────
