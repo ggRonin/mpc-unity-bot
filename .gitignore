@@ -1,6 +1,8 @@
 # Whitelist: everything is ignored except the code and the examples.
-# Secrets (accounts.txt with seed phrases, Proxy.txt), sessions, logs, browser profiles, backups and the
-# machine snapshot for the Vercel solver must never reach the repository.
+# Secrets (accounts.txt with seed phrases, Proxy.txt), sessions, logs, browser profiles and backups must
+# never reach the repository. The Vercel solver's machine snapshot (lib/vercel/vercel_machine.json) IS
+# shipped now: it is only a generic GPU/canvas fingerprint (no wallet data) and the bot cannot pass the
+# checkpoint without it on a fresh machine.
 /*
 !/.gitignore
 !/README.md
@@ -18,4 +20,3 @@
 
 __pycache__/
 *.pyc
-/lib/vercel/vercel_machine.json

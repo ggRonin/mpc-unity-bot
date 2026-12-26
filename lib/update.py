@@ -4,8 +4,8 @@ A git clone: `git fetch`, and if GitHub is ahead and there are no local edits, `
 Local edits or local commits are never overwritten: the update is skipped with a warning.
 A ZIP download (no .git): the VERSION file is compared with GitHub's; if GitHub's is newer, the archive of
 the main branch is downloaded and only the files that are in it are written over. User files (accounts.txt,
-Proxy.txt, settings.json, state/, logs/, backups/, profiles/, the Vercel machine snapshot) are not in the
-repository, so they are never touched.
+Proxy.txt, settings.json, state/, logs/, backups/, profiles/) are not in the repository, so they are never
+touched; the bundled Vercel checkpoint fingerprint (lib/vercel/vercel_machine.json) IS refreshed by updates.
 
 When anything changed, requirements.txt is installed again if it changed, and the caller restarts itself
 on the new code (see restart_if_updated)."""
@@ -24,9 +24,10 @@ BRANCH = 'main'
 RAW = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/VERSION'
 ZIP = f'https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}'
 VERSION_FILE = os.path.join(ROOT, 'VERSION')
-# never written by the ZIP update, even if a future archive happened to contain them
+# user files the ZIP update must never overwrite (vercel_machine.json is shipped now, so it is NOT here —
+# an update is allowed to refresh the bundled checkpoint fingerprint)
 PROTECTED = {'accounts.txt', 'proxy.txt', 'settings.json', 'state', 'logs', 'backups', 'profiles', '.venv',
-             '.git', 'vercel_machine.json'}
+             '.git'}
 ENV_FLAG = 'MPC_BOT_UPDATED'
 
 
