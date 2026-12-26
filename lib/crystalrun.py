@@ -1,20 +1,26 @@
-"""Crystal Run (rules 4, protocol 2): the site's 90 s runner, its physics ported 1:1 from the JS, plus a player.
+"""Crystal Run (rules 5, protocol 3): the site's real-time runner, its physics ported 1:1 from the JS, plus a player.
 
-A run is a string of moves, one digit per 50 ms tick, at most 1800: 0 nothing, 1 left, 2 right, 3 jump, 4 slide.
-The track comes in pieces: the server reveals `rowSeeds` a few rows ahead and takes the moves 20 at a time under a
-short lease, in real time, so the run is planned chunk by chunk from what is known so far.
-Credit = min(2000, score // 10); surviving all 1800 ticks adds 3000 points."""
+A run is a string of moves, one digit per 50 ms tick: 0 nothing, 1 left, 2 right, 3 jump, 4 slide. Since rules 5
+the run has NO 1800-tick end — it goes until the dragon catches you (or you choose to stop); passing tick 1800
+still adds a one-off 3000 points. Credit = min(2000, score // 10), so the goal is to collect ~20000 points and
+then end the run before being caught.
+The track comes in pieces: the server reveals `rowSeeds` a sliding window of rows ahead and takes the moves 20 at
+a time under a short lease, in real time. Protocol 3 sends only the new chunk plus its `offset` (the committed
+tick) and a `terrainThrough` (the furthest row seed already held); the server answers with a `snapshot` of the
+committed state and more row seeds (`rowSeedsFrom`). The run is finished by committing the last chunk with no
+`nextId`: the server then returns no `current` and credits the run."""
 import math
 import random
 import time
 import uuid
 
 M32 = 0xFFFFFFFF
-TICKS = 1800
+BONUS_TICK = 1800                 # surviving to this tick adds a one-off 3000 points
+HARD_CAP = 6000                   # safety bound for replay/planning (the run has no real tick limit now)
 TICK_S = 0.05
 CHUNK = 20
-RULES = 4
-PROTOCOL = 2
+RULES = 5
+PROTOCOL = 3
 HAZARDS = ('timber', 'cart', 'stalactite')
 POWERS = ('MAGNET', 'FIRE', 'DRILL')
 
@@ -69,7 +75,7 @@ class State:
         return c
 
     def over(self):
-        return bool(self.caught) or self.tick >= TICKS
+        return bool(self.caught) or self.tick >= HARD_CAP
 
     def key(self):
         return (self.distance, self.x, self.lane, self.jump, self.slide, self.danger, self.magnet, self.fire,
@@ -139,7 +145,7 @@ class State:
             v = getattr(self, k)
             if v:
                 setattr(self, k, v - 1)
-        if self.active and self.tick == TICKS and not self.caught:
+        if self.active and self.tick == BONUS_TICK and not self.caught:
             self.score += 3000
 
 
@@ -165,14 +171,55 @@ def replay(moves, track):
     return s
 
 
+_SNAP = ('active', 'tick', 'distance', 'x', 'lane', 'jump', 'slide', 'danger', 'magnet', 'fire', 'drill',
+         'score', 'combo', 'caught', 'dodges')
+
+
+def state_from_snapshot(snap):
+    """Rebuild the run's State from the server's committed snapshot, so a run can be planned (and resumed)
+    without replaying the whole move string — protocol 3 never sends the moves back, only this snapshot."""
+    s = State()
+    for k in _SNAP:
+        if k in snap:
+            setattr(s, k, snap[k])
+    s.ore = sum(snap.get('ores') or [])
+    s.inputs = 0
+    return s
+
+
+def crash(state, track, cap=400):
+    """Moves that get the runner caught as fast as possible, to finalize the run (a rules-5 run is credited
+    only when caught). Greedily builds danger and runs into a hazard; stops at the catch."""
+    s = state.copy()
+    moves = []
+    for _ in range(cap):
+        if s.caught:
+            break
+        best = None
+        for m in (0, 1, 2, 3, 4):
+            c = s.copy()
+            try:
+                c.step(m, track)
+            except TrackUnknown:
+                continue
+            sc = (1e9 if c.caught else 0) + (1000 if c.danger else 0) - c.score * 1e-4
+            if best is None or sc > best[0]:
+                best = (sc, m, c)
+        if best is None:
+            break
+        moves.append(best[1])
+        s = best[2]
+    return moves
+
+
 def _value(s, goal, start_inputs):
-    """Stay alive, follow the pace of points, few key presses, be in the middle lane. The magnet takes every ore
-    for 10 s and throws the score far over the goal, so it is avoided like the ore above the pace."""
+    """Stay alive first, then collect points up to the goal (no reward past it), with few key presses and in the
+    middle lane. The magnet takes every ore for 10 s and overshoots the goal, so it is mildly avoided. With no
+    1800-tick end, surviving longer is itself worth a little (more chances to collect before stopping)."""
     if s.caught:
         return -1e9 + s.tick
-    pace = goal * s.tick / TICKS
-    v = min(s.score, pace) - 2 * max(0, s.score - pace) - 20 * max(0, s.score - goal)
-    return v - 4000 * bool(s.danger) - 15 * s.magnet + 0.1 * (s.fire + s.drill) \
+    v = min(s.score, goal) - 20 * max(0, s.score - goal)
+    return v + 1.5 * s.tick - 4000 * bool(s.danger) - 12 * s.magnet + 0.1 * (s.fire + s.drill) \
         - 4 * (s.inputs - start_inputs) - 5 * abs(s.lane)
 
 
@@ -181,7 +228,7 @@ def plan(state, track, goal, horizon=70, beam=48):
     or the run ends sooner)."""
     base = state.inputs
     front = [(state, None)]
-    for depth in range(min(horizon, TICKS - state.tick)):
+    for depth in range(min(horizon, HARD_CAP - state.tick)):
         seen, nxt = set(), []
         try:
             for s, h in front:
@@ -231,34 +278,46 @@ class RunError(Exception):
 MAX_PAID = 20000        # a run pays 2000 Credit at most
 
 
+MAX_TICK = HARD_CAP - 120     # stop and bank the score well before the planning bound
+
+
 def goal_for(lo, hi):
-    """Points to collect before the 3000 end bonus. A run ends from ~200 points under the goal to just over it,
-    and points above MAX_PAID are paid as MAX_PAID, so a range up to it may aim slightly higher."""
+    """Points to collect, bonus included, before stopping. A plan ends from a little under the goal to just over
+    it, and points above MAX_PAID are paid as MAX_PAID, so a range up to it may aim slightly higher."""
     top = hi + 100 if hi >= MAX_PAID else hi
-    return random.randint(min(lo + 200, top), top) - 3000
+    return random.randint(min(lo + 200, top), top)
 
 
 def play(c, game, score_range=(19070, 20000)):
-    """Plays the open run of `game` (an /api/crystal-run answer with `current`) in real time, like the site:
-    reserve a lease with the first move, then commit 20 moves per second, each commit naming the next lease.
-    Returns the last answer of the server."""
-    lo, hi = score_range
-    goal = goal_for(lo, hi)
+    """Plays the open run of `game` (an /api/crystal-run answer with `current`) in real time, like the site
+    (protocol 3): reserve a lease with the first move, then commit 20 moves at a time, each commit carrying the
+    new chunk, its `offset` (committed tick), `terrainThrough` (furthest row seed held) and the next lease id.
+    With rules 5 the run has no tick end: it is finished on purpose once the target score is reached by sending
+    the last chunk with no `nextId`, which makes the server credit the run. Returns the last server answer."""
+    target = goal_for(*score_range)       # final score to reach (bonus included)
+    goal = max(1000, target - 3000)       # points to collect before the one-off 1800-tick bonus
     slot = game['current']['slot']
     base = {'slot': slot, 'wallet': game['wallet'], 'day': game['day'], 'rules': RULES, 'protocol': PROTOCOL}
     seeds = {}
 
-    def post(moves, checkpoint, until):
-        """The same checkpoint again on a network/server failure while its lease lives."""
+    def post(chunk, offset, checkpoint, until, through):
+        """Commit a chunk; repeat the same checkpoint on a network/5xx failure while its lease still lives."""
+        body = {**base, 'moves': chunk, 'offset': offset, 'checkpoint': checkpoint}
+        if through is not None:
+            body['terrainThrough'] = through
         delay = 0.7
         while True:
             err = None
             try:
-                st, d = c.json('POST', '/api/crystal-run', {**base, 'moves': moves, 'checkpoint': checkpoint})
+                st, d = c.json('POST', '/api/crystal-run', body)
             except Exception as e:
                 st, d, err = 0, {}, e
             if st == 200:
                 return d
+            if st == 409:                  # lost the lease / out of step: resync from the server's snapshot
+                st2, d2 = c.json('GET', '/api/crystal-run')
+                if st2 == 200:
+                    return d2
             if (st and st < 500) or time.time() + delay > until:
                 raise RunError(f'{st} {d.get("error") or err or ""}'.strip())
             time.sleep(delay)
@@ -267,34 +326,42 @@ def play(c, game, score_range=(19070, 20000)):
     while True:
         cur = game.get('current')
         if not cur or cur.get('slot') != slot:
-            return game
-        seeds.update(cur.get('rowSeeds') or {})
-        track = tracker(seeds, cur.get('seed'))
-        done = cur.get('moves') or ''
-        state = replay(done, track)
+            return game                    # no current -> the run is finished and credited
+        seeds.update({int(k): int(v) for k, v in (cur.get('rowSeeds') or {}).items()})
+        track = tracker(seeds)
+        snap = cur.get('snapshot') or {}
+        state = state_from_snapshot(snap)
+        if state.caught:
+            return game                    # already over (credited)
+        offset = snap.get('tick', 0)
         lease = cur.get('lease') or {}
         got = time.time()
-        if state.over():
-            return game
-        moves = plan(state, track, goal)
+        through = max(seeds) if seeds else None
+        # enough points banked (or near the safety bound): stop collecting and get caught to finalize the run
+        finishing = state.score >= target or state.tick >= MAX_TICK
+        moves = crash(state, track) if finishing else plan(state, track, goal)
         if not moves:
+            if finishing:
+                return game                # cannot reach the track to crash; leave it, the server resets it
             raise RunError(f'трасса неизвестна на тике {state.tick}')
-        if not lease.get('id'):
+        if not lease.get('id'):            # reserve a lease with the first move
             time.sleep(random.uniform(0.6, 1.5))
-            game = post(done + str(moves[0]), {'kind': 'reserve', 'id': str(uuid.uuid4())}, time.time() + 15)
+            game = post(str(moves[0]), offset, {'kind': 'reserve', 'id': str(uuid.uuid4())}, time.time() + 15, through)
             continue
         part = moves[:CHUNK]
         after = state.copy()
+        caught = False
         for i, m in enumerate(part):
             after.step(m, track)
-            if after.over():
+            if after.caught:
                 part = part[:i + 1]
+                caught = True
                 break
         # the site never commits before these ticks could have been played: lease start + 50 ms a tick
         left = lease.get('remaining', 0) / 1000
         ready = got + max(0, left - 11) + len(part) * TICK_S
         time.sleep(max(0, ready - time.time()) + random.uniform(0.02, 0.12))
         check = {'kind': 'commit', 'id': lease['id']}
-        if not after.over():
+        if not caught:                     # a next lease id means "more to come"; the catch ends the run
             check['nextId'] = str(uuid.uuid4())
-        game = post(done + ''.join(map(str, part)), check, got + left - 1)
+        game = post(''.join(map(str, part)), offset, check, got + left - 1, through)
