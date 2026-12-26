@@ -161,6 +161,18 @@ class Client:
         with open(self._cookie_file(), 'w', encoding='utf-8') as f:
             json.dump(d, f)
 
+    def _drop_cookie(self, name):
+        """Removes every copy of a cookie from the jar. The sign-in session cookie __Host-mpc_session carries
+        the nonce and is set host-only by the server; a stale copy reloaded from disk (with a domain) collides
+        with the fresh one, and the server then reads the old session (message_invalid / nonce_missing)."""
+        jar = self.s.cookies.jar
+        for ck in list(jar):
+            if ck.name == name:
+                try:
+                    jar.clear(ck.domain, ck.path, ck.name)
+                except KeyError:
+                    pass
+
     def req(self, method, path, body=None, tries=5, headers=None):
         h = {'content-type': 'application/json', 'x-mpc-cid': self.cid, 'accept': '*/*',
              'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty'}
@@ -221,6 +233,9 @@ class Client:
             st, d = self.json('GET', '/api/auth/session')
             if st == 200 and (d.get('address') or '').lower() == self.acc.address.lower():
                 return True
+        # the persisted session is gone or stale: drop its cookie so the nonce request's fresh
+        # __Host-mpc_session (which carries the nonce) is the only one sent to /api/auth/verify
+        self._drop_cookie('__Host-mpc_session')
         st, d = self.json('POST', '/api/auth/nonce')
         if st != 200 or not d.get('nonce'):
             raise RuntimeError(f'nonce: {st} {d}')

@@ -1,14 +1,14 @@
 """One account's daily round over plain HTTP (no browser).
 
 sign in (SIWE) → participation sync → Daily Word → both check-ins → quests (links opened, then rewards via
-relay) → Deep Core (3 runs) → Crystal Run (3 runs) → Credit claims (Deep Core, Crystal Run, Word, achievements) → mine: day turn, seam, digs, carts →
+relay) → Deep Core (3 runs) → Crystal Run (3 runs) → Crew Haul (3 rounds) → Credit claims (Deep Core, Crystal Run, Word, achievements) → mine: day turn, seam, digs, carts →
 claim Credit → pickaxe levels → Market (breadth first) → refine → register → Credit claims again (Collection) →
 open votes → quests again. Each step is limited in attempts; a failed step is
 logged and the round goes on."""
 import random
 import time
 
-from . import checkin, crystalrun, deepcore, rewards, word
+from . import checkin, crewhaul, crystalrun, deepcore, rewards, word
 from .http import Blocked, Client
 from .log import log
 from .mine import Mine, MineError
@@ -433,6 +433,73 @@ class Bot:
             time.sleep(random.uniform(3, 8))
         self.out['crystal'] = played
 
+    # ---------- crew haul ----------
+    def crew_haul(self):
+        """Three 50-second Crew Haul rounds a day. action=start gives a seed; the board of ore deposits is
+        derived from it by the Renaiss verifiable draw, so the round is fully determined by (seed, slot, moves).
+        The planner in lib.crewhaul searches for the 1000-char move string (one [012] digit per 50 ms tick)
+        that hauls the most valuable ore — each ore reaching the surface powers a Credit draw (copper 1-40,
+        quartz 30-80, gold 80-150, deep gold 150-250). After starting, the round must run its 50 s of wall
+        clock before action=finish, which settles it; a finished round also completes the daily Crew Haul
+        quest (+20 Crew). The slot picks the layout: 1 Shallow Seam, 2 Powder Room (TNT), 3 Deep Lode."""
+        RULES = crewhaul.RULES            # 14: the API protocol version (not the layout)
+        TICKS = crewhaul.TICKS            # 1000 ticks = 50 s
+        played, earned = 0, 0
+        for _ in range(6):                # 3 rounds, with room to resume an interrupted one
+            st, g = self.c.json('GET', '/api/crew-haul')
+            if st != 200:
+                self.log(f'Crew Haul недоступен: {st} {g.get("error") or ""}')
+                self.mark_failed('crew_haul', f'{st} {g.get("error")}')
+                break
+            if g.get('rules') != RULES:
+                self.log(f'Crew Haul: правила изменились ({g.get("rules")}) — пропуск')
+                break
+            done = [r for r in (g.get('runs') or []) if r.get('credit') is not None]
+            if len(done) >= 3:
+                break
+            cur = g.get('current')
+            if not cur:
+                if g.get('startsPaused'):
+                    self.log('Crew Haul: старты на паузе')
+                    break
+                slot = len(done) + 1
+                body = {'action': 'start', 'day': g['day'], 'slot': slot, 'moves': '', 'wallet': g['wallet'],
+                        'rules': RULES}
+                st, g2 = self.c.json('POST', '/api/crew-haul', body)
+                if st != 200 or not g2.get('current'):
+                    self.log(f'Crew Haul: старт не удался {st} {g2.get("error") or ""}')
+                    self.mark_failed('crew_haul', f'{st} {g2.get("error")}')
+                    break
+                g = g2
+                cur = g['current']
+            slot, seed = cur['slot'], cur.get('seed')
+            try:
+                moves, rig = crewhaul.plan(seed, slot)
+            except Exception as e:                       # never lose the round to a planner bug: idle it
+                self.log(f'Crew Haul: планировщик не сработал ({type(e).__name__}: {e}) — холостой раунд')
+                moves, rig = '0' * TICKS, None
+            ore = len(rig.collected) if rig else 0
+            self.log(f'Crew Haul: раунд {slot}/3 начат — цель {ore} руды (~{rig.value():.0f} Credit), 50 с'
+                     if rig else f'Crew Haul: раунд {slot}/3 начат, 50 с')
+            time.sleep(51 + random.uniform(0.5, 3))      # the round must run its 50 s before finish
+            body = {'action': 'finish', 'day': g['day'], 'slot': slot, 'moves': moves,
+                    'wallet': g['wallet'], 'rules': RULES}
+            st, r = self.c.json('POST', '/api/crew-haul', body)
+            if st != 200:
+                self.log(f'Crew Haul: раунд {slot} не завершён {st} {r.get("error") or ""}')
+                self.mark_failed('crew_haul', f'{st} {r.get("error")}')
+                time.sleep(random.uniform(4, 8))
+                continue                                 # ask the server what is left, resume
+            run = next((x for x in r.get('runs') or [] if x.get('slot') == slot), {})
+            credit = run.get('credit') or 0
+            played += 1
+            earned += credit
+            self.log(f'Crew Haul: раунд {slot}/3 — +{credit} Credit за {len(run.get("draws") or [])} руды')
+            time.sleep(random.uniform(3, 7))
+        if played:
+            self.log(f'Crew Haul: сыграно {played}, добыто +{earned} Credit')
+        self.out['crew_haul'] = played
+
     def claim_rewards(self):
         """Credit rewards waiting for a claim: Deep Core days, Daily Word days, finished achievements."""
         got = []
@@ -454,6 +521,15 @@ class Bot:
             for r in g.get('rewards') or []:
                 if (r.get('claim') or {}).get('state') not in ('confirmed', 'included'):
                     items.append(('crystal-run', r.get('day'), None))
+        st, g = self.c.json('GET', '/api/crew-haul') if self.cfg.get('crew_haul', True) else (0, {})
+        if st == 200:
+            runs = g.get('runs') or []
+            if len(runs) >= 3 and all(r.get('credit') is not None for r in runs) \
+                    and any(r.get('credit') for r in runs):   # an idle round pays 0: nothing to claim
+                items.append(('crew-haul', g['day'], None))
+            for r in g.get('rewards') or []:
+                if (r.get('claim') or {}).get('state') not in ('confirmed', 'included'):
+                    items.append(('crew-haul', r.get('day'), None))
         st, wt = self.c.json('GET', '/api/word/today')
         if st == 200 and wt.get('status') == 'solved':
             items.append(('daily-word', wt.get('day'), None))     # today's solved word pays Credit at once
@@ -683,6 +759,8 @@ class Bot:
             steps.append(('deep_core', self.deep_core))
         if self.cfg.get('crystal_run', True):
             steps.append(('crystal_run', self.crystal_run))
+        if self.cfg.get('crew_haul', True):
+            steps.append(('crew_haul', self.crew_haul))
         if self.cfg.get('claim_rewards', True):
             steps.append(('rewards', self.claim_rewards))
         if home.get('mineHeld'):
